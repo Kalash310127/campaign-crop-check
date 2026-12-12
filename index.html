@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Campaign Crop Check</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; max-width: 1200px; padding: 42px 20px; color: #172823; background: #f4f7f5; font: 1rem/1.5 system-ui, sans-serif; }
+  h1 { font-size: clamp(2.2rem, 6vw, 4.5rem); letter-spacing: -.065em; line-height: 1; margin: 0; }
+  header p { max-width: 52ch; }
+  .controls, article { border: 1px solid #cbd8d0; border-radius: 16px; background: white; padding: 18px; }
+  .controls { margin: 24px 0; }
+  .positions { display: flex; flex-wrap: wrap; gap: 18px 32px; margin-top: 14px; }
+  label { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  input, button { font: inherit; accent-color: #14664c; }
+  input[type=file] { max-width: 100%; }
+  input[type=range] { width: 130px; }
+  .previews { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 233px), 1fr)); gap: 14px; }
+  h2 { font-size: 1.1rem; margin: 0 0 10px; }
+  canvas { display: block; max-width: 100%; max-height: 380px; width: auto; height: auto; background: #e5eee8; border-radius: 8px; }
+  button { margin-top: 12px; border: 0; border-radius: 8px; background: #14664c; color: white; padding: 8px 12px; cursor: pointer; }
+  #status { margin-bottom: 0; }
+  .note { color: #405a50; }
+  :focus-visible { outline: 3px solid #297b62; outline-offset: 3px; }
+</style>
+<main>
+  <header>
+    <h1>Campaign Crop Check</h1>
+    <p>Check what stays visible when one campaign image becomes a square post, a portrait post, a story, and a wide banner.</p>
+  </header>
+  <section class="controls" aria-label="Image and crop controls">
+    <label for="file">Campaign image</label>
+    <input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/avif">
+    <div class="positions">
+      <label>Horizontal position <input id="horizontal" type="range" min="0" max="100" value="50" disabled></label>
+      <label>Vertical position <input id="vertical" type="range" min="0" max="100" value="50" disabled></label>
+    </div>
+    <p class="note" id="status" role="status">Choose a PNG, JPEG, WebP, or AVIF. The file stays in your browser.</p>
+  </section>
+  <div class="previews" id="previews"></div>
+</main>
+<template id="preview">
+  <article>
+    <h2></h2>
+    <canvas role="img"></canvas>
+    <button type="button">Download PNG</button>
+  </article>
+</template>
+<script>
+  const presets = [
+    ['Square post · 1:1', 'square', 1080, 1080],
+    ['Portrait post · 4:5', 'portrait', 1080, 1350],
+    ['Story · 9:16', 'story', 1080, 1920],
+    ['Wide banner · 16:9', 'banner', 1920, 1080]
+  ];
+  const file = document.querySelector('#file');
+  const horizontal = document.querySelector('#horizontal');
+  const vertical = document.querySelector('#vertical');
+  const status = document.querySelector('#status');
+  const previews = document.querySelector('#previews');
+  const template = document.querySelector('#preview');
+  let image;
+  let request = 0;
+
+  function crop(sourceWidth, sourceHeight, width, height, x, y) {
+    const cropWidth = Math.min(sourceWidth, sourceHeight * width / height);
+    const cropHeight = Math.min(sourceHeight, sourceWidth * height / width);
+    return [(sourceWidth - cropWidth) * x, (sourceHeight - cropHeight) * y, cropWidth, cropHeight];
+  }
+
+  function render() {
+    const x = horizontal.valueAsNumber / 100;
+    const y = vertical.valueAsNumber / 100;
+    const sourceWidth = image.naturalWidth;
+    const sourceHeight = image.naturalHeight;
+    const output = presets.map(([title, name, width, height]) => {
+      const article = template.content.firstElementChild.cloneNode(true);
+      const canvas = article.querySelector('canvas');
+      article.querySelector('h2').textContent = title;
+      canvas.width = width;
+      canvas.height = height;
+      canvas.setAttribute('aria-label', title + ' crop preview');
+      const area = crop(sourceWidth, sourceHeight, width, height, x, y);
+      canvas.getContext('2d').drawImage(image, ...area, 0, 0, width, height);
+      article.querySelector('button').addEventListener('click', () => {
+        canvas.toBlob(blob => {
+          if (!blob) {
+            status.textContent = 'The PNG could not be created.';
+            return;
+          }
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = 'campaign-' + name + '.png';
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }, 'image/png');
+      });
+      return article;
+    });
+    previews.replaceChildren(...output);
+  }
+
+  file.addEventListener('change', async () => {
+    const selected = file.files[0];
+    if (!selected) return;
+    const current = ++request;
+    horizontal.disabled = vertical.disabled = true;
+    previews.replaceChildren();
+    status.textContent = 'Loading image…';
+    const url = URL.createObjectURL(selected);
+    const next = new Image();
+    try {
+      next.src = url;
+      await next.decode();
+      if (current !== request) return;
+      image = next;
+      horizontal.value = vertical.value = 50;
+      horizontal.disabled = vertical.disabled = false;
+      render();
+      status.textContent = image.naturalWidth + ' × ' + image.naturalHeight + ' px source image';
+    } catch {
+      if (current === request) {
+        horizontal.disabled = vertical.disabled = true;
+        status.textContent = 'This image could not be opened. Try a different PNG, JPEG, WebP, or AVIF.';
+      }
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  });
+  horizontal.addEventListener('input', render);
+  vertical.addEventListener('input', render);
+</script>
+</html>
